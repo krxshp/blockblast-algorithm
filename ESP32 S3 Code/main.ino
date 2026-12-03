@@ -1,36 +1,35 @@
 #include "wifi.h"
 #include "ledscreen.h"
 #include "blocks.h"
+#include "game.h"
 
-void showRandomShape(){ // purely for hardware testing
+Hand currentHand;
 
-  memset(board, 0, sizeof(board));
-  memset(boardColor, 0, sizeof(boardColor));
+void dealHand(){
 
-  Shape s = shapes[random(SHAPE_COUNT)];
-  int x = 0;
-  int y = 0;
+  for(int i = 0; i < HAND_SIZE; i++){
+    currentHand.piece[i] = shapes[random(SHAPE_COUNT)];
+    currentHand.color[i] = strip.Color(random(20, 254), random(20, 254), random(20, 254));
+    currentHand.used[i] = false;
+  }
+}
 
-  for(int i = 0; i < s.count; i++){
+bool placeFirstFit(){ // temporary stand-in until playing algorithm is added
 
-    if(s.c[i].x > x) x = s.c[i].x;
-    if(s.c[i].y > y) y = s.c[i].y;
+  for(int i = 0; i < HAND_SIZE; i++){
+    if(currentHand.used[i]) continue;
+
+    for(int y = 0; y < HEIGHT; y++){
+      for(int x = 0; x < WIDTH; x++){
+        if(placeShape(currentHand.piece[i], x, y, currentHand.color[i])){
+          currentHand.used[i] = true;
+          return true;
+        }
+      }
+    }
   }
 
-  int randX = random(WIDTH - x);
-  int randY = random(HEIGHT - y);
-
-  uint32_t randColor = strip.Color(random(0, 254), random(0, 254), random(0, 254));
-
-  for(int i = 0; i < s.count; i++){
-
-    int x = randX + s.c[i].x;
-    int y = randY + s.c[i].y;
-    board[x][y] = true;
-    boardColor[x][y] = randColor;
-  }
-
-  drawBoard();
+  return false;
 }
 
 void setup(){
@@ -44,11 +43,28 @@ void setup(){
   strip.show();
   blocksStart();
   randomSeed(esp_random());
+
+  gameReset();
+  dealHand();
 }
 
 void loop(){
 
   otaRecurring();
-  showRandomShape();
+
+  if(handEmpty(currentHand)){
+    dealHand();
+  }
+
+  if(isGameOver(currentHand)){
+    delay(1500);
+    gameReset();
+    dealHand();
+    drawBoard();
+    return;
+  }
+
+  placeFirstFit();
+  drawBoard();
   delay(500);
 }
