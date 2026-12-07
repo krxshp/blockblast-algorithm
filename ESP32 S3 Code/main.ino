@@ -2,6 +2,7 @@
 #include "ledscreen.h"
 #include "blocks.h"
 #include "game.h"
+#include "algo.h"
 
 Hand currentHand;
 
@@ -14,19 +15,17 @@ void dealHand(){
   }
 }
 
-bool placeFirstFit(){ // temporary stand-in until playing algorithm is added
+bool placeBestMove(){ // score moves and place the best fit
 
-  for(int i = 0; i < HAND_SIZE; i++){
-    if(currentHand.used[i]) continue;
+  int pieceIndex = 0;
+  int x = 0;
+  int y = 0;
 
-    for(int y = 0; y < HEIGHT; y++){
-      for(int x = 0; x < WIDTH; x++){
-        if(placeShape(currentHand.piece[i], x, y, currentHand.color[i])){
-          currentHand.used[i] = true;
-          return true;
-        }
-      }
-    }
+  if(!pickBestMove(currentHand, &pieceIndex, &x, &y)) return false;
+
+  if(placeShape(currentHand.piece[pieceIndex], x, y, currentHand.color[pieceIndex])){
+    currentHand.used[pieceIndex] = true;
+    return true;
   }
 
   return false;
@@ -64,7 +63,7 @@ void loop(){
     return;
   }
 
-  placeFirstFit();
+  placeBestMove();
   drawBoard();
   delay(500);
 }
