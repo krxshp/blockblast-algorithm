@@ -3,6 +3,7 @@
 #include "blocks.h"
 #include "ledscreen.h"
 #include "game.h"
+#include "algo.h"
 
 int testsRun = 0;
 int testsFailed = 0;
@@ -188,6 +189,145 @@ void testFailDetection(){
   check(!canFitAnywhere(makeSingle()), "1x1 cannot fit on full board");
 }
 
+void testScorerTakesLineClear(){
+
+  gameReset();
+
+  // row 5 has 7 filled cells, leaving (7, 5) as a 1-cell clear
+  for(int x = 0; x < WIDTH - 1; x++){
+    board[x][5] = true;
+    boardColor[x][5] = 0x112233;
+  }
+
+  Hand h;
+  h.piece[0] = makeSingle();
+  h.piece[1] = makeSingle();
+  h.piece[2] = makeSingle();
+  h.color[0] = 0xFF0000;
+  h.color[1] = 0x00FF00;
+  h.color[2] = 0x0000FF;
+  h.used[0] = false;
+  h.used[1] = true;
+  h.used[2] = true;
+
+  int p = -1;
+  int x = -1;
+  int y = -1;
+
+  check(pickBestMove(h, &p, &x, &y), "scorer finds a move for 1-cell clear");
+  check(p == 0 && x == 7 && y == 5, "scorer takes row 5 clear instead of top-left first-fit");
+  check(!board[7][5], "pickBestMove does not mutate live board");
+
+  check(placeShape(h.piece[p], x, y, h.color[p]), "chosen clear move places cleanly");
+  check(!board[0][5] && !board[7][5], "row 5 cleared after placing chosen move");
+}
+
+void testScorerAvoidsStrandingLargePiece(){
+
+  gameReset();
+
+  // fill board, then carve one 3x3 pocket, one greedy-clear trap, and one safe 1x2 slot
+  for(int y = 0; y < HEIGHT; y++){
+    for(int x = 0; x < WIDTH; x++){
+      board[x][y] = true;
+      boardColor[x][y] = 0x333333;
+    }
+  }
+
+  // only 3x3 open region is (5..7, 3..5)
+  for(int y = 3; y <= 5; y++){
+    for(int x = 5; x <= 7; x++){
+      board[x][y] = false;
+      boardColor[x][y] = 0;
+    }
+  }
+
+  // (7, 2) opens a greedy 1x2 clear of row 2 that protrudes into (7, 3) and kills the 3x3
+  board[7][2] = false;
+  boardColor[7][2] = 0;
+
+  // safe non-clearing 1x2 slot at (0, 6..7) plus isolated gaps so no line starts full
+  board[0][4] = false;
+  board[0][6] = false;
+  board[0][7] = false;
+  board[1][7] = false;
+  board[2][0] = false;
+  board[3][6] = false;
+  board[4][1] = false;
+
+  Hand h;
+  h.piece[0] = makeLine1x2();
+  h.piece[1] = makeSquare3x3();
+  h.piece[2] = makeSingle();
+  h.color[0] = 0xFF0000;
+  h.color[1] = 0x00FF00;
+  h.color[2] = 0x0000FF;
+  h.used[0] = false;
+  h.used[1] = false;
+  h.used[2] = true;
+
+  int p1 = -1;
+  int x1 = -1;
+  int y1 = -1;
+
+  check(pickBestMove(h, &p1, &x1, &y1), "scorer finds first move with 3x3 in hand");
+  check(!(p1 == 0 && x1 == 7 && y1 == 2), "scorer avoids greedy clear that strands 3x3");
+  check(placeShape(h.piece[p1], x1, y1, h.color[p1]), "first chosen move succeeds");
+  h.used[p1] = true;
+
+  int p2 = -1;
+  int x2 = -1;
+  int y2 = -1;
+
+  check(pickBestMove(h, &p2, &x2, &y2), "remaining piece still fits after first move");
+  check(placeShape(h.piece[p2], x2, y2, h.color[p2]), "both pieces place without stranding");
+}
+
+void testScorerPrefersMultiClearAndNoFit(){
+
+  gameReset();
+
+  // row 3 missing (4, 3), col 4 missing (4, 3), row 6 missing (7, 6)
+  for(int x = 0; x < WIDTH; x++){
+    if(x != 4) board[x][3] = true;
+    if(x != 7) board[x][6] = true;
+  }
+  for(int y = 0; y < HEIGHT; y++){
+    if(y != 3) board[4][y] = true;
+  }
+
+  Hand h;
+  h.piece[0] = makeSingle();
+  h.piece[1] = makeSingle();
+  h.piece[2] = makeSingle();
+  h.color[0] = 0xFF0000;
+  h.color[1] = 0x00FF00;
+  h.color[2] = 0x0000FF;
+  h.used[0] = false;
+  h.used[1] = true;
+  h.used[2] = true;
+
+  int p = -1;
+  int x = -1;
+  int y = -1;
+
+  check(pickBestMove(h, &p, &x, &y), "scorer finds multi-clear move");
+  check(p == 0 && x == 4 && y == 3, "scorer prefers row+col double clear over single clear");
+
+  // empty hand returns false
+  h.used[0] = true;
+  check(!pickBestMove(h, &p, &x, &y), "pickBestMove returns false on empty hand");
+
+  // full board returns false
+  for(int cy = 0; cy < HEIGHT; cy++){
+    for(int cx = 0; cx < WIDTH; cx++){
+      board[cx][cy] = true;
+    }
+  }
+  h.used[0] = false;
+  check(!pickBestMove(h, &p, &x, &y), "pickBestMove returns false when nothing fits");
+}
+
 int main(){
 
   blocksStart();
@@ -198,6 +338,9 @@ int main(){
   testColClear();
   testSimultaneousRowAndColClear();
   testFailDetection();
+  testScorerTakesLineClear();
+  testScorerAvoidsStrandingLargePiece();
+  testScorerPrefersMultiClearAndNoFit();
 
   printf("Ran %d checks, %d failed.\n", testsRun, testsFailed);
   return testsFailed == 0 ? 0 : 1;
